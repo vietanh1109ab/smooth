@@ -20,6 +20,7 @@ pub struct Icon {
     guid: u128,
     /// Window handles, list positions and tooltips can all change during a session.
     pub pin_key: String,
+    pub exe: String,
     pub tip: String,
     pub image: Option<std::sync::Arc<Pixels>>,
     pub hidden: bool,
@@ -38,17 +39,23 @@ impl Icon {
     }
 }
 
-fn pin_key(r: &Request, by_guid: bool) -> String {
+fn process_exe(h: isize) -> String {
+    if h == 0 {
+        return String::new();
+    }
+    crate::util::process_path(crate::wins::pid(hwnd(h))).unwrap_or_default()
+}
+
+fn pin_key(r: &Request, by_guid: bool, exe: &str) -> String {
     if by_guid {
         return format!("guid:{:032x}", r.guid);
     }
-    let h = hwnd(r.hwnd);
-    if let Some(path) = crate::util::process_path(crate::wins::pid(h)) {
-        return format!("app:{}:{}", crate::util::file_stem(&path).to_lowercase(), r.uid);
+    if !exe.is_empty() {
+        return format!("app:{}:{}", crate::util::file_stem(exe).to_lowercase(), r.uid);
     }
     // A higher-integrity process may not allow a query for its executable.
     let mut name = [0u16; 256];
-    let len = unsafe { GetClassNameW(h, &mut name) };
+    let len = unsafe { GetClassNameW(hwnd(r.hwnd), &mut name) };
     format!("class:{}:{}", String::from_utf16_lossy(&name[..len as usize]), r.uid)
 }
 
@@ -128,7 +135,9 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
                 return None;
             }
             let i = at.unwrap_or_else(|| {
-                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid: if by_guid { r.guid } else { 0 }, pin_key: pin_key(r, by_guid), ..Default::default() });
+                let exe = process_exe(r.hwnd);
+                let pin_key = pin_key(r, by_guid, &exe);
+                list.push(Icon { hwnd: r.hwnd, uid: r.uid, guid: if by_guid { r.guid } else { 0 }, pin_key, exe, ..Default::default() });
                 list.len() - 1
             });
             let before = list[i].clone();
@@ -137,6 +146,9 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
             // Keep the one we know, or the icon is taken for dead and removed.
             if r.hwnd != 0 {
                 (o.hwnd, o.uid) = (r.hwnd, r.uid);
+                if o.exe.is_empty() {
+                    o.exe = process_exe(r.hwnd);
+                }
             }
             if r.flags & NIF_MESSAGE.0 != 0 {
                 o.callback = r.callback;

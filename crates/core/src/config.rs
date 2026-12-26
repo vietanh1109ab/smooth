@@ -50,6 +50,7 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
+choice!(GlassStyle { Liquid, Classic });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
@@ -155,6 +156,9 @@ pub struct General {
 pub struct Look {
     pub theme: Theme,
     pub glass: Glass,
+    pub glass_style: GlassStyle,
+    /// `#rrggbb`; empty for clear glass.
+    pub glass_colour: String,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
     /// `#rrggbb`; empty follows the wallpaper.
@@ -309,6 +313,8 @@ impl Default for Look {
         Self {
             theme: Theme::Auto,
             glass: Glass::Live,
+            glass_style: GlassStyle::Liquid,
+            glass_colour: String::new(),
             tint: 0.62,
             accent: String::new(),
             font: String::new(),
@@ -436,6 +442,9 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
+        if !self.look.glass_colour.is_empty() && Color::parse(&self.look.glass_colour).is_none() {
+            self.look.glass_colour.clear();
+        }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
@@ -522,5 +531,18 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn glass_style_and_colour_round_trip_and_validate() {
+        let d = Config::default();
+        assert_eq!((d.look.glass_style, d.look.glass_colour.as_str()), (GlassStyle::Liquid, ""));
+        let mut c = Config::parse("[look]\nglass_style = \"classic\"\nglass_colour = \"#fd2161\"\n");
+        assert_eq!((c.look.glass_style, c.look.glass_colour.as_str()), (GlassStyle::Classic, "#fd2161"));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+        let bad = Config::parse("[look]\nglass_style = \"frosted\"\nglass_colour = \"pink\"\nglass = \"solid\"\n");
+        assert_eq!((bad.look.glass_style, bad.look.glass_colour.as_str(), bad.look.glass), (GlassStyle::Liquid, "", Glass::Solid));
+        c.look.glass_colour = "#123".into();
+        c.repair();
+        assert_eq!(c.look.glass_colour, "");
     }
 }

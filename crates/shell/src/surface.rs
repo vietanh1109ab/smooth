@@ -785,6 +785,7 @@ impl Surface {
         if matches!(what, What::Menu(_)) {
             glass.over()?;
         }
+        glass.set_panel(!matches!(what, What::Island(_)));
         glass.style(style, &cx.st.pal)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };

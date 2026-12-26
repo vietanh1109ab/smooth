@@ -230,6 +230,42 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
+fn is_unikey(exe: &str) -> bool {
+    exe.rsplit(['\\', '/']).next().is_some_and(|name| name.eq_ignore_ascii_case("UniKeyNT.exe"))
+}
+
+/// Tells UniKey's Vietnamese (`'V'`, mainly red) and English (`'E'`, mainly blue) tray icons apart
+/// from premultiplied BGRA pixels.
+fn unikey_letter(bgra: &[u8]) -> Option<char> {
+    let (mut red, mut blue) = (0u64, 0u64);
+    for &[b, _g, r, a] in bgra.as_chunks::<4>().0 {
+        if a == 0 {
+            continue;
+        }
+        if r > b {
+            red += (r - b) as u64;
+        } else if b > r {
+            blue += (b - r) as u64;
+        }
+    }
+    if red > blue {
+        Some('V')
+    } else if blue > red {
+        Some('E')
+    } else {
+        None
+    }
+}
+
+fn unikey(st: &State) -> Option<(usize, char)> {
+    st.tray.iter().enumerate().find_map(|(i, icon)| {
+        if !icon.available() || !is_unikey(&icon.exe) {
+            return None;
+        }
+        Some((i, unikey_letter(&icon.image.as_ref()?.bgra)?))
+    })
+}
+
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
 }
@@ -283,6 +319,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), 13.0, 600, c.text);
                 });
+            }
+            if let Some((idx, mode)) = unikey(st) {
+                let from = f.x;
+                f.gap(9.0);
+                let w = f.sh.measure("V", 13.0, 600, None).0.max(f.sh.measure("E", 13.0, 600, None).0).ceil() + 1.0;
+                f.add(w, |ui, r| ui.center(&mode.to_string(), r, 13.0, 600, c.text));
+                f.gap(9.0);
+                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+                if let Some(ui) = &mut f.ui {
+                    let s = ui.spot(r, "UniKey", 16.0, Act::Tray(idx));
+                    s.alt = Act::TrayMenu(idx);
+                    s.detail = mode.to_string();
+                }
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
@@ -771,5 +820,31 @@ mod tests {
         assert_eq!(super::spaced("482913"), "482 913");
         assert_eq!(super::spaced("1234"), "1234");
         assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
+    }
+
+    #[test]
+    fn unikey_state_from_icon_pixels() {
+        let red_v = [0, 0, 0, 0, 20, 20, 220, 255, 255, 255, 255, 255];
+        let blue_e = [0, 0, 0, 0, 220, 40, 20, 255, 255, 255, 255, 255];
+        let gray = [128, 128, 128, 255, 0, 0, 0, 0];
+        let transparent_red = [0, 0, 255, 0];
+        let tied = [0, 0, 200, 255, 200, 0, 0, 255];
+
+        assert_eq!(super::unikey_letter(&red_v), Some('V'));
+        assert_eq!(super::unikey_letter(&blue_e), Some('E'));
+        assert_eq!(super::unikey_letter(&gray), None);
+        assert_eq!(super::unikey_letter(&transparent_red), None);
+        assert_eq!(super::unikey_letter(&tied), None);
+        assert_eq!(super::unikey_letter(&[]), None);
+    }
+
+    #[test]
+    fn unikey_process_match() {
+        assert!(super::is_unikey(r"C:\Program Files\UniKey\UniKeyNT.exe"));
+        assert!(super::is_unikey("unikeynt.exe"));
+        assert!(super::is_unikey("D:/Tools/UNIKEYNT.EXE"));
+        assert!(!super::is_unikey(r"C:\Tools\NotUniKeyNT.exe"));
+        assert!(!super::is_unikey(r"C:\Windows\notepad.exe"));
+        assert!(!super::is_unikey(""));
     }
 }

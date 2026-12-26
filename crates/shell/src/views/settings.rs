@@ -208,6 +208,10 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
+            l.pick(tr("Glass style"), "", picks!(cfg.look.glass_style, look.glass_style; tr("Classic") => GlassStyle::Classic, tr("Liquid") => GlassStyle::Liquid));
+            if cfg.look.glass_style == GlassStyle::Liquid {
+                glass_colour(l);
+            }
             if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
@@ -467,6 +471,32 @@ fn rows(l: &mut List, p: Page) {
 
 /// Limits from anywhere, in the format of `usage::own`.
 const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
+
+fn glass_colour(l: &mut List) {
+    let st = l.ui.st;
+    let cur = st.cfg.look.glass_colour.clone();
+    let Some(q) = l.row(tr("Glass colour"), "", 197.0) else { return };
+    let c = l.ui.c;
+    let choices = ["", "#fd2161", "#3b82f6", "#a855f7", "#22c55e", "#f97316"];
+    let mut x = q.right();
+    for hex in choices.iter().rev() {
+        let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
+        x -= 31.0;
+        if hex.is_empty() {
+            l.ui.p.circle(r.cx(), r.cy(), 10.0, c.track);
+            l.ui.p.ring(r.cx(), r.cy(), 9.2, 1.4, 1.0, c.dim, c.dim);
+        } else if let Some(col) = smooth_core::color::Color::parse(hex) {
+            l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
+        }
+        let on = cur.eq_ignore_ascii_case(hex);
+        if on {
+            l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
+        }
+        let v = hex.to_string();
+        let name = if hex.is_empty() { tr("Clear") } else { *hex };
+        l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.glass_colour = v.clone()))).role = Role::Radio(on);
+    }
+}
 
 fn accent(l: &mut List) {
     let st = l.ui.st;

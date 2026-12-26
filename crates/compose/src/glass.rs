@@ -37,14 +37,22 @@ pub enum Backdrop {
     Solid,
 }
 
+/// How the glass surface itself is drawn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GlassFinish {
+    Classic,
+    Liquid(Option<Color>),
+}
+
 pub struct GlassStyle {
     pub backdrop: Backdrop,
+    pub finish: GlassFinish,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
 }
 
 impl GlassStyle {
-    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
+    pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, finish: GlassFinish, scale: f32, strength: f32) -> Result<GlassStyle> {
         let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
         let inset = reach + corner;
         let n = (inset * 2.0) as u32 + 2;
@@ -55,7 +63,7 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
+        Ok(GlassStyle { backdrop, finish, shadow: nine, shadow_reach: reach })
     }
 }
 
@@ -106,6 +114,8 @@ pub struct Glass {
     fade_until: Cell<Option<Instant>>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    /// A panel full of text: it needs a dark body whatever is behind.
+    panel: Cell<bool>,
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
@@ -180,7 +190,7 @@ impl Glass {
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
-            frost: RefCell::new(None),
+            frost: RefCell::new(None), panel: Cell::new(false),
         })
     }
 
@@ -199,6 +209,11 @@ impl Glass {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
         Ok(x)
+    }
+
+    /// Call it before `style`.
+    pub fn set_panel(&self, on: bool) {
+        self.panel.set(on);
     }
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
@@ -240,19 +255,27 @@ impl Glass {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
         }
+        let (mut body, edge, rim_end, stroke) = recipe(s.finish, p);
+        if let (true, true, GlassFinish::Liquid(colour)) = (self.panel.get(), p.dark, s.finish) {
+            body = panel_body(colour, p);
+        }
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+        for (at, col) in body {
+            tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(col))?)?;
+        }
         self.tint.SetBrush(&tint)?;
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
-        rim.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
-        rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
-        self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        rim.SetEndPoint(Vector2 { X: rim_end.0, Y: rim_end.1 })?;
+        for (at, col) in edge {
+            rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(col))?)?;
+        }
+        let line = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?;
+        line.SetStrokeThickness(stroke)?;
+        line.SetStrokeBrush(&rim)?;
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
@@ -491,4 +514,86 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
+}
+
+fn recipe(finish: GlassFinish, p: &Palette) -> (Vec<(f32, Color)>, Vec<(f32, Color)>, (f32, f32), f32) {
+    let white = Color::WHITE;
+    match (p.dark, finish) {
+        (true, GlassFinish::Liquid(colour)) => {
+            // `k` keeps the Tint slider scaling body opacity relative to the default 0.62 strength.
+            let k = p.tint.0.a / 0.62;
+            let body = match colour {
+                Some(col) => {
+                    let col = col.alpha(1.0);
+                    [(0.0, 0.65, 0.40), (0.16, 0.25, 0.24), (0.55, 0.0, 0.18), (1.0, 0.2, 0.34)]
+                        .iter()
+                        .map(|&(at, pale, a)| (at, col.mix(white, pale).alpha((a * k).clamp(0.0, 1.0))))
+                        .collect()
+                }
+                None => [(0.0, white, 0.26), (0.16, white, 0.06), (0.55, Color::BLACK, 0.22), (1.0, white, 0.08)]
+                    .iter()
+                    .map(|&(at, col, a)| (at, col.alpha((a * k).clamp(0.0, 1.0))))
+                    .collect(),
+            };
+            let edge = [(0.0, 0.95), (0.3, 0.32), (0.65, 0.12), (1.0, 0.70)].iter().map(|&(at, a)| (at, white.alpha(a))).collect();
+            (body, edge, (0.4, 1.2), 1.3)
+        }
+        _ => (vec![(0.0, p.tint.0), (1.0, p.tint.1)], vec![(0.0, p.rim), (1.0, p.rim.alpha(p.rim.a * 0.3))], (0.0, 1.0), 1.0),
+    }
+}
+
+/// Panels stay dark enough for white text even over a white window.
+fn panel_body(colour: Option<Color>, p: &Palette) -> Vec<(f32, Color)> {
+    let alpha = (0.66 + p.tint.0.a * 0.3).min(0.97);
+    [p.tint.0, p.tint.1]
+        .iter()
+        .zip([0.0, 1.0])
+        .map(|(&base, at)| (at, colour.map_or(base, |c| base.mix(c, 0.22)).alpha(alpha)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_shapes::color::rgb;
+
+    #[test]
+    fn classic_and_light_keep_upstream_glass() {
+        let dark = Palette::new(true, rgb(0x7aa2f7), 0.62);
+        let (body, edge, end, stroke) = recipe(GlassFinish::Classic, &dark);
+        assert_eq!(body, vec![(0.0, dark.tint.0), (1.0, dark.tint.1)]);
+        assert_eq!(edge, vec![(0.0, dark.rim), (1.0, dark.rim.alpha(dark.rim.a * 0.3))]);
+        assert_eq!((end, stroke), ((0.0, 1.0), 1.0));
+
+        let light = Palette::new(false, rgb(0x7aa2f7), 0.62);
+        for finish in [GlassFinish::Classic, GlassFinish::Liquid(None), GlassFinish::Liquid(Some(rgb(0xfd2161)))] {
+            let (body, edge, end, stroke) = recipe(finish, &light);
+            assert_eq!(body, vec![(0.0, light.tint.0), (1.0, light.tint.1)]);
+            assert_eq!(edge, vec![(0.0, light.rim), (1.0, light.rim.alpha(light.rim.a * 0.3))]);
+            assert_eq!((end, stroke), ((0.0, 1.0), 1.0));
+        }
+    }
+
+    #[test]
+    fn liquid_colour_and_clear_scale_with_tint() {
+        let p = Palette::new(true, rgb(0x7aa2f7), 0.62);
+        let pink = rgb(0xfd2161);
+        let (body, edge, end, stroke) = recipe(GlassFinish::Liquid(Some(pink)), &p);
+        assert_eq!(body.len(), 4);
+        assert_eq!(edge.len(), 4);
+        assert_eq!((end, stroke), ((0.4, 1.2), 1.3));
+        assert!((body[0].1.a - 0.40).abs() < 1e-5);
+        assert!((body[2].1.a - 0.18).abs() < 1e-5);
+
+        let (clear, clear_edge, clear_end, clear_stroke) = recipe(GlassFinish::Liquid(None), &p);
+        assert_eq!((clear_edge, clear_end, clear_stroke), (edge, end, stroke));
+        assert!(clear.iter().all(|(_, c)| (c.r - c.g).abs() < 1e-6 && (c.g - c.b).abs() < 1e-6));
+        assert!(clear[0].1.r > 0.99 && clear[2].1.r < 0.01);
+
+        let low = Palette::new(true, rgb(0x7aa2f7), 0.31);
+        let (low_pink, ..) = recipe(GlassFinish::Liquid(Some(pink)), &low);
+        let (low_clear, ..) = recipe(GlassFinish::Liquid(None), &low);
+        assert!((low_pink[0].1.a - body[0].1.a * 0.5).abs() < 1e-5);
+        assert!((low_clear[2].1.a - clear[2].1.a * 0.5).abs() < 1e-5);
+    }
 }
