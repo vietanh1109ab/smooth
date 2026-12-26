@@ -530,13 +530,13 @@ fn recipe(finish: GlassFinish, p: &Palette) -> (Vec<(f32, Color)>, Vec<(f32, Col
                         .map(|&(at, pale, a)| (at, col.mix(white, pale).alpha((a * k).clamp(0.0, 1.0))))
                         .collect()
                 }
-                None => [(0.0, white, 0.26), (0.16, white, 0.06), (0.55, Color::BLACK, 0.22), (1.0, white, 0.08)]
+                None => [(0.0, white, 0.14), (0.16, white, 0.06), (0.55, Color::BLACK, 0.22), (1.0, white, 0.08)]
                     .iter()
                     .map(|&(at, col, a)| (at, col.alpha((a * k).clamp(0.0, 1.0))))
                     .collect(),
             };
-            let edge = [(0.0, 0.95), (0.3, 0.32), (0.65, 0.12), (1.0, 0.70)].iter().map(|&(at, a)| (at, white.alpha(a))).collect();
-            (body, edge, (0.4, 1.2), 1.3)
+            let edge = [(0.0, 0.42), (0.3, 0.13), (0.65, 0.05), (1.0, 0.24)].iter().map(|&(at, a)| (at, white.alpha(a))).collect();
+            (body, edge, (0.4, 1.2), 1.0)
         }
         _ => (vec![(0.0, p.tint.0), (1.0, p.tint.1)], vec![(0.0, p.rim), (1.0, p.rim.alpha(p.rim.a * 0.3))], (0.0, 1.0), 1.0),
     }
@@ -581,7 +581,7 @@ mod tests {
         let (body, edge, end, stroke) = recipe(GlassFinish::Liquid(Some(pink)), &p);
         assert_eq!(body.len(), 4);
         assert_eq!(edge.len(), 4);
-        assert_eq!((end, stroke), ((0.4, 1.2), 1.3));
+        assert_eq!((end, stroke), ((0.4, 1.2), 1.0));
         assert!((body[0].1.a - 0.40).abs() < 1e-5);
         assert!((body[2].1.a - 0.18).abs() < 1e-5);
 
