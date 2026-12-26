@@ -1,6 +1,6 @@
 # Smooth — Liquid Glass fork
 
-An unofficial fork of [fursonek/smooth](https://github.com/fursonek/smooth) v0.5.0, a shell for Windows 11 with a
+An unofficial fork of [fursonek/smooth](https://github.com/fursonek/smooth) (source of 0.6.0, December 2026), a shell for Windows 11 with a
 floating bar of glass islands. All of the original work is by its author; see the upstream project for the full
 feature list and documentation.
 
@@ -29,8 +29,8 @@ Requires Windows 11 x64.
 The executable is **not code-signed**. Windows Defender or SmartScreen may warn about it or quarantine it. If you would
 rather not run an unsigned binary, build it yourself.
 
-**Do not update from inside the app.** *Settings → About* still points to the upstream releases, and updating replaces
-this fork with the original. Turn off *Look for new versions* to avoid the prompt.
+**Updates** inside the app come from this fork's releases, not from the original. A release is only offered when its
+tag is a plain version number higher than the installed one (such as `v0.6.1`) and it carries `smooth.exe`.
 
 ### If something goes wrong
 
