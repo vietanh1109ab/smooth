@@ -371,6 +371,10 @@ impl Overlay {
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;
+                    // An island that grew into a panel needs the darker glass of one, and back.
+                    if s.glass.set_panel(!matches!(what, What::Island(_))) {
+                        s.glass.style(&self.style, &st.pal)?;
+                    }
                     if opens || held {
                         s.glass.lift(0.0, motion.feedback())?;
                         // Panels lie above the other islands.

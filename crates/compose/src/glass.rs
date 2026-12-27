@@ -212,8 +212,9 @@ impl Glass {
     }
 
     /// Call it before `style`.
-    pub fn set_panel(&self, on: bool) {
-        self.panel.set(on);
+    /// Says whether that changed; the glass then needs its style applied again.
+    pub fn set_panel(&self, on: bool) -> bool {
+        self.panel.replace(on) != on
     }
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
@@ -278,6 +279,8 @@ impl Glass {
         line.SetStrokeBrush(&rim)?;
 
         self.shadow.SetBrush(&s.shadow)?;
+        // Around a clear island the shadow shows as a dark smudge.
+        self.shadow.SetIsVisible(self.panel.get() || !(p.dark && matches!(s.finish, GlassFinish::Liquid(_))))?;
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
