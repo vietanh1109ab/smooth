@@ -42,7 +42,6 @@ fn main() {
                 }
                 println!("games: {:?}", apps::steam().iter().map(|a| &a.name).collect::<Vec<_>>());
                 println!("pins: {:#?}", apps::taskbar_pins());
-                println!("recent: {}", apps::recent(8).len());
             }
             "icons" => {
                 for id in

@@ -348,6 +348,11 @@ impl App {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
             }
+            Act::Folder(folder) => {
+                self.expect();
+                self.close(false);
+                jobs::open_folder(&self.link, folder);
+            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);

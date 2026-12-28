@@ -1,16 +1,20 @@
 //! The pill's main panel: music, timer, things kept, the day.
-use super::bar::{greeting, music_color};
+use super::bar::{greeting, music_color, tet_colors};
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::color::Color;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, tr, weekday_short};
+use smooth_core::lunar::{lunar, Lunar};
 use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
+const LUNAR_ROW: f32 = 46.0;
+const SUMMARY: f32 = 46.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -29,16 +33,13 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.cfg.general.week_starts_monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
-fn agenda_height(st: &State) -> f32 {
-    let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
-    } else {
-        n.min(4) as f32 * 40.0
-    }
+fn calendar_height(st: &State) -> f32 {
+    let (row, summary) = if st.cfg.home.lunar() { (LUNAR_ROW, SUMMARY) } else { (40.0, 0.0) };
+    let agenda = st.agenda(st.day).len().clamp(1, 4) as f32 * 40.0;
+    34.0 + 22.0 + weeks(st) as f32 * row + 8.0 + summary + agenda + 8.0 + 36.0
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+fn height(st: &State) -> f32 {
     let h = &st.cfg.home;
     let mut y = PAD + 50.0 + 12.0;
     if h.media && st.track.is_some() {
@@ -51,9 +52,27 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
         y += 36.0 + 10.0 + LIST + 10.0;
     }
     if h.calendar {
-        y += 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0 + PAD - 4.0;
+        y += calendar_height(st) + PAD;
     }
-    (W, y.min(ctx.h - 24.0))
+    y
+}
+
+pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    (W, height(st).min(ctx.h - 24.0))
+}
+
+// First shorten the list. If even that leaves too little space, let the calendar scroll with it.
+fn list_height(st: &State, ctx: Ctx) -> Option<f32> {
+    if !st.cfg.home.calendar || !st.cfg.home.lunar() {
+        return Some(LIST);
+    }
+    let full = height(st);
+    let mut room = full.min(ctx.h - 24.0);
+    if st.cfg.bar.floating_panels {
+        room = crate::layout::popover(st, ctx, Rect::default(), (W, room)).h;
+    }
+    let list = LIST - (full - room);
+    (room == full || tab(st).is_some() && list >= 110.0).then_some(list)
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -76,7 +95,23 @@ pub fn draw(ui: &mut Ui) {
     ui.right(&time, head.cut_right(w), 30.0, 600, c.text);
     head.cut_right(10.0);
     ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), 19.0, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), 12.5, 400, c.dim);
+    let today = st.today();
+    let mut date = capital(&long_date(today));
+    let line = rect(head.x, head.y + 28.0, head.w, 18.0);
+    if h.lunar() {
+        let l = lunar(today);
+        let suffix = format!("  ·  {}/{} {}", l.day, l.month, l.can_chi());
+        let year = format!(" năm {}", today.y);
+        if smooth_core::i18n::language_code() == "vi" && ui.p.measure(&format!("{date}{year}{suffix}"), 12.5, 400) <= line.w {
+            date += &year;
+        }
+        let w = ui.p.measure(&suffix, 12.5, 400) + 1.0;
+        let left = (ui.p.measure(&date, 12.5, 400) + 1.0).min(line.w - w);
+        ui.text(&date, rect(line.x, line.y, left, line.h), 12.5, 400, c.dim);
+        ui.text(&suffix, rect(line.x + left, line.y, w, line.h), 12.5, 400, c.dim);
+    } else {
+        ui.text(&date, line, 12.5, 400, c.dim);
+    }
 
     if h.media && st.track.is_some() {
         media(ui, a.cut_top(116.0));
@@ -86,6 +121,7 @@ pub fn draw(ui: &mut Ui) {
         timer(ui, a.cut_top(52.0));
         a.cut_top(10.0);
     }
+    let list_height = list_height(st, ui.ctx);
     if let Some(on) = tab(st) {
         let items: Vec<_> = tabs(st)
             .into_iter()
@@ -100,31 +136,51 @@ pub fn draw(ui: &mut Ui) {
             .collect();
         ui.segments(a.cut_top(36.0), &items);
         a.cut_top(10.0);
-        let mut list = a.cut_top(LIST);
+        let Some(height) = list_height else {
+            let h = content_height(st, on).max(LIST) + 10.0 + calendar_height(st);
+            ui.out.body = Some((a, h));
+            return;
+        };
+        let list = a.cut_top(height);
         a.cut_top(10.0);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
-        }
-        let rows = rows(st, on);
-        if rows == 0 {
-            match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-            }
-        } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
-        }
+        tab_list(ui, on, list, false);
     }
     if h.calendar {
-        calendar(ui, a);
+        if list_height.is_none() {
+            ui.out.body = Some((a, calendar_height(st)));
+        } else {
+            calendar(ui, a);
+        }
+    }
+}
+
+fn content_height(st: &State, on: Tab) -> f32 {
+    rows(st, on) as f32 * row_height(on) + if on == Tab::Todo { 42.0 } else { 34.0 }
+}
+
+fn tab_list(ui: &mut Ui, on: Tab, mut list: Rect, scrolling: bool) {
+    let st = ui.st;
+    if on == Tab::Todo {
+        ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+        list.cut_bottom(6.0);
+    }
+    let rows = rows(st, on);
+    if rows == 0 {
+        match on {
+            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+            Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+            Tab::Notes if st.notes_denied => {
+                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+                ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+            }
+            Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+        }
+    } else if scrolling {
+        draw_rows(ui, on, list);
+    } else {
+        let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+        ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
     }
 }
 
@@ -279,9 +335,21 @@ pub fn ago(st: &State, utc: i64) -> String {
 }
 
 pub fn body(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(t) = tab(st) else { return };
+    let st = ui.st;
     let mut a = ui.p.area();
+    if list_height(st, ui.ctx).is_none() {
+        if let Some(t) = tab(st) {
+            tab_list(ui, t, a.cut_top(content_height(st, t).max(LIST)), true);
+            a.cut_top(10.0);
+        }
+        calendar(ui, a);
+    } else if let Some(t) = tab(st) {
+        draw_rows(ui, t, a);
+    }
+}
+
+fn draw_rows(ui: &mut Ui, t: Tab, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
     let h = row_height(t);
     match t {
         Tab::Stash => {
@@ -351,16 +419,82 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
+fn lunar_tile(ui: &Ui, q: Rect, l: Lunar, day: u8, on: bool, outside: bool, today: bool) -> Color {
+    let c = ui.c;
+    let (gold, pink, ink) = tet_colors(c);
+    let tet = l.tet() && !outside;
+    let special = tet || matches!(l.day, 1 | 15);
+    let selected = if tet { ink } else { c.on_accent };
+    let mut solar = c.text;
+    let mut moon = if special {
+        gold
+    } else if c.dark {
+        Color::WHITE.alpha(0.55)
+    } else {
+        Color::BLACK.alpha(0.72)
+    };
+    if on {
+        ui.p.fill(q, 12.0, if tet { pink } else { c.accent });
+        (solar, moon) = (selected, selected);
+    } else if outside {
+        solar = c.faint;
+        moon = if c.dark { c.faint } else { c.dim };
+    } else {
+        if tet {
+            ui.p.fill(q, 12.0, pink.alpha(0.105));
+            solar = pink;
+        }
+        if today {
+            ui.p.stroke(q, 12.0, 1.5, c.accent);
+        }
+    }
+    let number = if l.day == 1 { format!("1/{}", l.month) } else { l.day.to_string() };
+    ui.center(&day.to_string(), rect(q.x, q.y + 1.0, q.w, 17.0), 13.5, 600, solar);
+    ui.center(&number, rect(q.x, q.y + 18.0, q.w, 12.0), 10.5, if special { 600 } else { 400 }, moon);
+    if on {
+        selected
+    } else {
+        c.accent
+    }
+}
+
+fn summary(ui: &Ui, mut a: Rect, l: Lunar) {
+    let c = ui.c;
+    ui.p.fill(a.cut_top(1.0), 0.0, c.line);
+    let mut line = a.inset(1.0, 0.0);
+    if let Some(name) = l.holiday() {
+        ui.p.blossom(line.cut_left(22.0).center(22.0, 22.0));
+        line.cut_left(7.0);
+        ui.text(name, line.cut_left(ui.p.measure(name, 13.0, 600) + 4.0), 13.0, 600, tet_colors(c).0);
+        line.cut_right(3.0);
+        ui.right(&l.words(), line, 12.5, 400, c.dim);
+    } else {
+        ui.p.icon(g::MOON, line.cut_left(16.0), 14.0, c.dim);
+        line.cut_left(8.0);
+        ui.text(&l.words(), line, 12.5, 400, c.dim);
+    }
+}
+
 fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
+    let lunar_on = st.cfg.home.lunar();
     let mut head = a.cut_top(34.0);
     let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
     if st.day != today {
-        ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
+        let label = tr("Today");
+        if lunar_on {
+            let w = (ui.p.measure(label, 12.5, 600) + 12.0).ceil().max(64.0);
+            let b = head.cut_right(w + 4.0).inset(2.0, 3.0);
+            ui.p.fill(b, 11.0, c.track);
+            ui.center(label, b, 12.5, 600, c.text);
+            ui.spot(b, label, 11.0, Act::Day(today));
+        } else {
+            ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, label, Kind::Normal, Act::Day(today));
+        }
     }
     let title = smooth_core::i18n::month_year(st.day);
     let w = ui.p.measure(&title, 14.0, 600) + 34.0;
@@ -372,34 +506,51 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, c.faint);
+        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, 11.5, 400, if lunar_on { c.faint.alpha(0.48) } else { c.faint });
     }
+    let (row, tile, dot) = if lunar_on { (LUNAR_ROW, 40.0, 35.0) } else { (40.0, 36.0, 29.5) };
     for week in 0..weeks(st) {
-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+        for (i, r) in a.cut_top(row).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
-            let q = r.center(36.0, 36.0);
-            if on {
-                ui.p.fill(q, 12.0, c.accent);
-            } else if d == today {
-                ui.p.stroke(q, 12.0, 1.5, c.accent);
-            }
-            let col = if on {
-                c.on_accent
-            } else if st.month && d.m != st.day.m {
-                c.faint
+            let outside = st.month && d.m != st.day.m;
+            let q = r.center(36.0, tile);
+            let mut label = long_date(d);
+            let dots = if lunar_on {
+                let l = lunar(d);
+                label += &format!(", {}", l.words());
+                lunar_tile(ui, q, l, d.d, on, outside, d == today)
             } else {
-                c.text
+                if on {
+                    ui.p.fill(q, 12.0, c.accent);
+                } else if d == today {
+                    ui.p.stroke(q, 12.0, 1.5, c.accent);
+                }
+                let col = if on {
+                    c.on_accent
+                } else if outside {
+                    c.faint
+                } else {
+                    c.text
+                };
+                ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), 13.5, 600, col);
+                if on {
+                    c.on_accent
+                } else {
+                    c.accent
+                }
             };
-            ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), 13.5, 600, col);
-            for k in 0..st.agenda(d).len().min(3) {
-                let n = st.agenda(d).len().min(3) as f32;
-                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
+            let n = st.agenda(d).len().min(3);
+            for k in 0..n {
+                ui.p.circle(q.cx() + (k as f32 - (n as f32 - 1.0) / 2.0) * 5.0, q.y + dot, 1.7, dots);
             }
-            ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
+            ui.spot(q, &label, 12.0, Act::Day(d)).role = Role::Radio(on);
         }
     }
     a.cut_top(8.0);
+    if lunar_on {
+        summary(ui, a.cut_top(SUMMARY), lunar(st.day));
+    }
     let list = st.agenda(st.day);
     if list.is_empty() {
         ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
@@ -427,5 +578,30 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(8.0);
     let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+    ui.field(a.cut_top(36.0), Field::Agenda, hint, Some(g::ADD), 13.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use smooth_core::date::Date;
+
+    #[test]
+    fn lunar_grid_and_summary_fit() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let mut ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        st.cfg.home.lunar = Some(true);
+        (st.cfg.home.stash, st.cfg.home.todo, st.cfg.home.notifications) = (false, false, false);
+        for (month, day, expected) in [(false, Date::new(2027, 2, 6), 400.0), (true, Date::new(2027, 2, 6), 538.0), (true, Date::new(2026, 5, 14), 584.0), (true, Date::new(2026, 8, 1), 630.0)] {
+            (st.month, st.day) = (month, day);
+            assert_eq!(size(&st, ctx), (456.0, expected));
+        }
+        st.cfg.home.stash = true;
+        ctx.h = 840.0;
+        assert_eq!(list_height(&st, ctx), Some(130.0));
+        ctx.h = 600.0;
+        assert_eq!(size(&st, ctx).1, 576.0);
+        assert_eq!(list_height(&st, ctx), None);
+    }
 }

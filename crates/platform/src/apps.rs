@@ -2,14 +2,19 @@
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
+use smooth_core::date::Date;
 use smooth_core::removal::{self, Entries, Entry, Remove};
 use smooth_core::tasks::Shortcut;
+use std::ffi::OsStr;
+use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::DeleteObject;
 use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
+use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
@@ -413,38 +418,57 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
     }
 }
 
-/// Recently used documents, newest first: name and full path.
-pub fn recent(max: usize) -> Vec<(String, String)> {
-    let Some(dir) = std::env::var_os("APPDATA") else { return vec![] };
-    let dir = PathBuf::from(dir).join(r"Microsoft\Windows\Recent");
-    let mut v: Vec<_> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter(|f| f.path().extension().is_some_and(|e| e == "lnk"))
-        .filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path())))
-        .collect();
-    v.sort_by_key(|x| std::cmp::Reverse(x.0));
-    let mut out: Vec<(String, String)> = vec![];
-    for (_, p) in v.into_iter().take(max * 4) {
-        if let Some(t) = link_target(&p.to_string_lossy()) {
-            let path = Path::new(&t);
-            // Do not wake a sleeping network share just to list it.
-            if !t.starts_with("\\\\") && path.is_file() && !out.iter().any(|o| o.1 == t) {
-                out.push((path.file_name().unwrap_or_default().to_string_lossy().into_owned(), t));
-            }
-        }
-        if out.len() == max {
-            break;
-        }
-    }
-    out
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Folder {
+    Downloads,
+    Desktop,
+    Documents,
+    Pictures,
+    Videos,
+    RecycleBin,
 }
-fn link_target(lnk: &str) -> Option<String> {
-    unsafe {
-        let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(lnk), None).ok()?;
-        Some(prop(&i, &PKEY_Link_TargetParsingPath)).filter(|t| !t.is_empty())
+impl Folder {
+    pub fn open(self) -> bool {
+        let id = match self {
+            Self::Downloads => FOLDERID_Downloads,
+            Self::Desktop => FOLDERID_Desktop,
+            Self::Documents => FOLDERID_Documents,
+            Self::Pictures => FOLDERID_Pictures,
+            Self::Videos => FOLDERID_Videos,
+            Self::RecycleBin => return crate::util::open("shell:RecycleBinFolder"),
+        };
+        known_dir(&id).is_some_and(|path| crate::util::open(&path.to_string_lossy()))
     }
+}
+
+fn finished(name: &OsStr) -> bool {
+    let bytes = name.as_encoded_bytes();
+    let Some(dot) = bytes.iter().rposition(|b| *b == b'.') else { return true };
+    let suffix = &bytes[dot..];
+    !bytes.eq_ignore_ascii_case(b"desktop.ini") && ![".crdownload", ".part", ".partial", ".tmp", ".download", ".opdownload"].iter().any(|s| suffix.eq_ignore_ascii_case(s.as_bytes()))
+}
+
+fn arrived(attrs: u32, created: SystemTime, since: SystemTime, now: SystemTime, today: Date) -> bool {
+    let skip = FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM;
+    if attrs & skip.0 != 0 || created <= since || created > now {
+        return false;
+    }
+    created.duration_since(UNIX_EPOCH).is_ok_and(|t| Date::of(crate::util::to_local(t.as_secs() as i64)) == today)
+}
+
+/// Windows supplies the metadata with the directory listing. Never open a cloud file to count it.
+pub fn new_downloads(since: SystemTime, now: SystemTime) -> usize {
+    let Some(entries) = known_dir(&FOLDERID_Downloads).and_then(|dir| std::fs::read_dir(dir).ok()) else { return 0 };
+    let Ok(utc) = now.duration_since(UNIX_EPOCH) else { return 0 };
+    let today = Date::of(crate::util::to_local(utc.as_secs() as i64));
+    entries
+        .flatten()
+        .filter(|entry| {
+            let Ok(m) = entry.metadata() else { return false };
+            m.created().is_ok_and(|t| arrived(m.file_attributes(), t, since, now, today)) && finished(&entry.file_name())
+        })
+        .take(100)
+        .count()
 }
 
 /// Put a shortcut to a program in a folder.
@@ -558,6 +582,27 @@ pub fn watch(post: Post<()>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_finished_downloads_since_opening_today() {
+        use std::time::Duration;
+        let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let today = Date::of(crate::util::to_local(1_800_000_000));
+        let since = now - Duration::from_secs(1);
+        assert!(arrived(0, now, since, now, today));
+        assert!(!arrived(0, since, since, now, today));
+        assert!(!arrived(0, now, since, now, today.add(1)));
+        assert!(!arrived(0, now + Duration::from_secs(1), since, now, today));
+        for attr in [FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM] {
+            assert!(!arrived(attr.0, now, since, now, today));
+        }
+        for name in ["Desktop.INI", "a.CRDOWNLOAD", "a.part", "a.Partial", ".tmp", "a.download", "a.opdownload"] {
+            assert!(!finished(OsStr::new(name)));
+        }
+        for name in ["a", "part", "a.part.zip", "a.ini", "a.txt"] {
+            assert!(finished(OsStr::new(name)));
+        }
+    }
+
     #[test]
     fn a_shortcut_with_arguments_does_not_own_the_program() {
         let a = |n: &str, t: &str| App { id: n.into(), name: n.into(), target: t.into(), ..Default::default() };

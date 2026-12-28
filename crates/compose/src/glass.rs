@@ -190,7 +190,8 @@ impl Glass {
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
-            frost: RefCell::new(None), panel: Cell::new(false),
+            frost: RefCell::new(None),
+            panel: Cell::new(false),
         })
     }
 
@@ -523,7 +524,9 @@ pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
 }
 
-fn recipe(finish: GlassFinish, p: &Palette) -> (Vec<(f32, Color)>, Vec<(f32, Color)>, (f32, f32), f32) {
+type Stops = Vec<(f32, Color)>;
+
+fn recipe(finish: GlassFinish, p: &Palette) -> (Stops, Stops, (f32, f32), f32) {
     let white = Color::WHITE;
     match (p.dark, finish) {
         (true, GlassFinish::Liquid(colour)) => {
@@ -532,15 +535,9 @@ fn recipe(finish: GlassFinish, p: &Palette) -> (Vec<(f32, Color)>, Vec<(f32, Col
             let body = match colour {
                 Some(col) => {
                     let col = col.alpha(1.0);
-                    [(0.0, 0.65, 0.40), (0.16, 0.25, 0.24), (0.55, 0.0, 0.18), (1.0, 0.2, 0.34)]
-                        .iter()
-                        .map(|&(at, pale, a)| (at, col.mix(white, pale).alpha((a * k).clamp(0.0, 1.0))))
-                        .collect()
+                    [(0.0, 0.65, 0.40), (0.16, 0.25, 0.24), (0.55, 0.0, 0.18), (1.0, 0.2, 0.34)].iter().map(|&(at, pale, a)| (at, col.mix(white, pale).alpha((a * k).clamp(0.0, 1.0)))).collect()
                 }
-                None => [(0.0, white, 0.14), (0.16, white, 0.06), (0.55, Color::BLACK, 0.22), (1.0, white, 0.08)]
-                    .iter()
-                    .map(|&(at, col, a)| (at, col.alpha((a * k).clamp(0.0, 1.0))))
-                    .collect(),
+                None => [(0.0, white, 0.14), (0.16, white, 0.06), (0.55, Color::BLACK, 0.22), (1.0, white, 0.08)].iter().map(|&(at, col, a)| (at, col.alpha((a * k).clamp(0.0, 1.0)))).collect(),
             };
             let edge = [(0.0, 0.42), (0.3, 0.13), (0.65, 0.05), (1.0, 0.24)].iter().map(|&(at, a)| (at, white.alpha(a))).collect();
             (body, edge, (0.4, 1.2), 1.0)
@@ -552,11 +549,7 @@ fn recipe(finish: GlassFinish, p: &Palette) -> (Vec<(f32, Color)>, Vec<(f32, Col
 /// Panels stay dark enough for white text even over a white window.
 fn panel_body(colour: Option<Color>, p: &Palette) -> Vec<(f32, Color)> {
     let alpha = (0.66 + p.tint.0.a * 0.3).min(0.97);
-    [p.tint.0, p.tint.1]
-        .iter()
-        .zip([0.0, 1.0])
-        .map(|(&base, at)| (at, colour.map_or(base, |c| base.mix(c, 0.22)).alpha(alpha)))
-        .collect()
+    [p.tint.0, p.tint.1].iter().zip([0.0, 1.0]).map(|(&base, at)| (at, colour.map_or(base, |c| base.mix(c, 0.22)).alpha(alpha))).collect()
 }
 
 #[cfg(test)]

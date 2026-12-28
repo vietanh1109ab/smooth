@@ -18,7 +18,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
@@ -219,6 +219,7 @@ pub enum Act {
     TrayMenu(usize),
     Wallpaper(String),
     ScreenDay(i64),
+    Folder(os::apps::Folder),
     Url(String),
     Reveal(String),
     Copy(String),
@@ -411,7 +412,10 @@ pub struct State {
     pub update: Update,
     pub wallpaper: Option<Rc<Bitmap>>,
     pub wallpapers: Vec<String>,
-    pub recent: Vec<(String, String)>,
+    pub new_downloads: usize,
+    pub downloads_opened: SystemTime,
+    pub downloads_scan: Option<SystemTime>,
+    pub hovered_folder: Option<os::apps::Folder>,
     pub timer: Option<Timer>,
 
     // The interface itself.
@@ -496,7 +500,10 @@ impl State {
             update: Update::default(),
             wallpaper: None,
             wallpapers: vec![],
-            recent: vec![],
+            new_downloads: 0,
+            downloads_opened: SystemTime::UNIX_EPOCH,
+            downloads_scan: None,
+            hovered_folder: None,
             timer: None,
             tab: Tab::Stash,
             day: Date::of(now),

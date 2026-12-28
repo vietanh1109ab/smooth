@@ -28,6 +28,7 @@ use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
 /// `what out.png [light] [en|pl|ru|…] [scale=1.5] [wall=picture.jpg] [accent=#rrggbb]`
+/// `day=YYYY-MM-DD` sets today, `pick=YYYY-MM-DD` opens a month, `nogreeting` hides the idle greeting.
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -41,9 +42,34 @@ pub fn run(args: &[String]) -> Result<()> {
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         let name = args.first().map_or("bar", |s| s.as_str());
+        let date = |key| val(key).and_then(|v| Date::parse(v).filter(|d| d.key() == v));
+        let (day, selected) = (date("day"), date("pick"));
+        if let Some(d) = day {
+            st.now = d.at(smooth_core::date::minutes(st.now));
+            st.day = d;
+        }
+        if let Some(d) = selected {
+            st.day = d;
+            st.month = true;
+            if name == "home" {
+                (st.cfg.home.media, st.cfg.home.stash, st.cfg.home.todo, st.cfg.home.notifications) = (false, false, false, false);
+            }
+        }
+        st.cfg.home.greeting = !has("nogreeting");
+        st.cfg.search.shortcuts = !has("noshortcuts");
+        if has("hoverdownloads") {
+            st.hovered_folder = Some(os::apps::Folder::Downloads);
+        }
+        // Let the idle pill through the demo's music, login code and imminent appointment.
+        if name == "bar" && (day.is_some() || selected.is_some() || has("nogreeting")) {
+            st.track = None;
+            st.code = None;
+            st.events.clear();
+            st.own.clear();
+        }
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
-            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
+            let names: Vec<_> = args[2.min(args.len())..].iter().filter(|a| *a != "light" && *a != "nogreeting" && smooth_core::i18n::find(a).is_none() && !a.contains('=')).collect();
             // Sharp enough to be seen from up close.
             crate::icons::SIZE.store(256, std::sync::atomic::Ordering::Relaxed);
             let picture = |f: &str| val(f).and_then(|p| os::image::load(p, 512).ok()).map(|p| Bitmap::new(p.w, p.h, p.bgra));
@@ -672,7 +698,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
             st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
         }
     }
-    st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
+    st.new_downloads = 3;
     st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st
