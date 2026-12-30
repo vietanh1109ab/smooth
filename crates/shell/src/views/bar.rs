@@ -4,7 +4,7 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::agents::Phase;
-use smooth_core::color::{rgb, Color, Palette};
+use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
@@ -129,7 +129,6 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
-            Pill::Idle => (tet_message(st).unwrap_or_else(|| tr("Home").into()), Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Memory => w("Memory"),
@@ -602,62 +601,10 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-pub(super) fn tet_colors(c: Palette) -> (Color, Color, Color) {
-    if c.dark {
-        (rgb(0xf5d18d), rgb(0xffb6b4), rgb(0x351822))
-    } else {
-        (rgb(0x593200), rgb(0x79162e), Color::WHITE)
-    }
-}
-
-fn tet_message(st: &State) -> Option<String> {
-    let today = st.today();
-    if !st.cfg.home.tet || !st.cfg.home.lunar() || (3..=10).contains(&today.m) {
-        return None;
-    }
-    if smooth_core::lunar::lunar(today).tet() {
-        return Some(tr("Happy New Year").into());
-    }
-    let days = smooth_core::lunar::days_until_tet(today);
-    (1..=60).contains(&days).then(|| plural(days as u64, "{} day until Tết", "{} days until Tết"))
-}
-
-fn countdown_pill(f: &mut Flow, text: &str) {
-    let (gold, pink, _) = tet_colors(f.c);
-    f.gap(13.0);
-    f.add(22.0, |ui, r| ui.p.blossom(r.center(22.0, 22.0)));
-    f.gap(8.0);
-    // Colour the two runs wherever the translation puts them, including next to a suffix.
-    let mut rest = text;
-    while !rest.is_empty() {
-        let (len, color) = if rest.starts_with("Tết") {
-            ("Tết".len(), pink)
-        } else if rest.starts_with(|ch: char| ch.is_ascii_digit()) {
-            (rest.bytes().take_while(u8::is_ascii_digit).count(), gold)
-        } else {
-            (rest.find("Tết").unwrap_or(rest.len()).min(rest.find(|ch: char| ch.is_ascii_digit()).unwrap_or(rest.len())), f.c.text)
-        };
-        let (run, tail) = rest.split_at(len);
-        let w = f.sh.measure(run, 13.5, 600, None).0;
-        f.add(w, |ui, mut r| {
-            r.w += 1.0;
-            ui.text(run, r, 13.5, 600, color);
-        });
-        rest = tail;
-    }
-    f.gap(20.0);
-}
-
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
-            if let Some(text) = tet_message(st) {
-                return countdown_pill(f, &text);
-            }
-            if !st.cfg.home.greeting {
-                return;
-            }
             f.gap(18.0);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
             f.gap(9.0);
@@ -873,53 +820,6 @@ pub fn code(ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn tet_is_only_the_idle_message() {
-        use super::*;
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
-        let mut st = State::new(Default::default(), look);
-        let tet = Date::new(2027, 2, 6);
-        st.cfg.home.lunar = Some(true);
-        st.cfg.home.greeting = false;
-        for (delta, text) in [
-            (-61, None),
-            (-60, Some("60 days until Tết")),
-            (-40, Some("40 days until Tết")),
-            (-1, Some("1 day until Tết")),
-            (0, Some("Happy New Year")),
-            (1, Some("Happy New Year")),
-            (2, Some("Happy New Year")),
-            (3, None),
-        ] {
-            st.now = tet.add(delta).at(0);
-            assert_eq!(tet_message(&st).as_deref(), text);
-            if let Some(text) = text {
-                assert_eq!(whole(&st, Island::Pill).unwrap().0, text);
-            }
-        }
-        st.now = tet.at(0);
-        st.cfg.home.tet = false;
-        assert_eq!(tet_message(&st), None);
-        st.cfg.home.tet = true;
-        st.cfg.home.lunar = Some(false);
-        assert_eq!(tet_message(&st), None);
-    }
-
-    #[test]
-    fn light_lunar_text_has_contrast() {
-        use super::*;
-        let c = Palette::new(false, rgb(0x8b7cfc), 0.62);
-        let (gold, pink, ink) = tet_colors(c);
-        let glass = Color::BLACK.mix(c.tint.0, c.tint.0.a);
-        assert!(glass.mix(c.dim, c.dim.a).contrast(glass) >= 4.5);
-        for background in [glass, glass.mix(pink, 0.105)] {
-            for color in [gold, pink, background.mix(Color::BLACK, 0.72)] {
-                assert!(color.contrast(background) >= 4.5, "{color:?} on {background:?}");
-            }
-        }
-        assert!(ink.contrast(pink) >= 4.5);
-    }
-
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;

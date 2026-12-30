@@ -25,7 +25,7 @@ fn page(p: Page) -> (char, &'static str) {
         Page::Home => (g::HOME, tr("Home panel")),
         Page::Search => (g::SEARCH, tr("Start and search")),
         Page::Alerts => (g::BELL, tr("Notifications")),
-        Page::Keys => (g::KEYBOARD, tr("Keyboard shortcuts")),
+        Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
         Page::Feeds => (g::GLOBE, tr("Weather and accounts")),
         Page::Privacy => (g::SHIELD, tr("Privacy")),
@@ -298,12 +298,6 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("To do"), "", cfg.home.todo, |c| c.home.todo ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
-            l.toggle(tr("Lunar calendar"), "", cfg.home.lunar(), |c| c.home.lunar = Some(!c.home.lunar()));
-            l.section(tr("Pill"));
-            if cfg.home.lunar() {
-                l.toggle(tr("Count down to Tết"), "", cfg.home.tet, |c| c.home.tet ^= true);
-            }
-            l.toggle(tr("Show the greeting"), tr("The clock on the bar still opens Home"), cfg.home.greeting, |c| c.home.greeting ^= true);
             l.section(tr("Focus"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
         }
@@ -316,7 +310,7 @@ fn rows(l: &mut List, p: Page) {
             );
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
-            l.toggle(tr("Show shortcuts"), "", cfg.search.shortcuts, |c| c.search.shortcuts ^= true);
+            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, “timer 10” to start a timer, “yt”, “gh”, “wiki” or “maps” and a few words to search there."));

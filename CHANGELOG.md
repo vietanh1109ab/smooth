@@ -3,19 +3,6 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
-## 0.6.2
-
-### New
-
-- Home can show Vietnamese lunar dates and holidays. This is on by default in Vietnamese. You can turn it on in any language under Settings → Home panel.
-- The pill counts down the last 60 days to Tết and wishes you a happy new year for the first three days. You can turn off the countdown under Settings → Home panel.
-- You can hide the greeting on the bar. The clock still opens Home, and the pill comes back for timers, music, alerts and the Tết countdown.
-- Start no longer shows recent files. In their place are shortcuts to Downloads, Desktop, Documents, Pictures, Videos and the Recycle Bin. Downloads shows how many new files arrived today since you last opened it from Start. You can hide the shortcuts in Settings.
-
-### Fixed
-
-- Notifications that a browser or app pulls back right after sending stay in Home until you dismiss or open them.
-
 ## 0.6.1
 
 ### Fixed

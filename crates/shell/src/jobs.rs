@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
@@ -49,8 +49,7 @@ pub enum Msg {
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
-    Downloads(SystemTime, usize),
-    DownloadsOpened(SystemTime),
+    Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
@@ -286,17 +285,9 @@ pub fn describe(link: &Link, exe: String) {
         link.send(Msg::Name(exe, name));
     });
 }
-pub fn downloads(link: &Link, since: SystemTime, now: SystemTime) {
+pub fn recent(link: &Link) {
     let link = link.clone();
-    thread("downloads", move || link.send(Msg::Downloads(now, os::apps::new_downloads(since, now))));
-}
-pub fn open_folder(link: &Link, folder: os::apps::Folder) {
-    let link = link.clone();
-    thread("open", move || {
-        if folder.open() && folder == os::apps::Folder::Downloads {
-            link.send(Msg::DownloadsOpened(SystemTime::now()));
-        }
-    });
+    thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
 }
 pub fn wallpapers(link: &Link) {
     let link = link.clone();

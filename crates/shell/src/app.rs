@@ -1079,17 +1079,8 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
-            Msg::Downloads(scan, count) => {
-                // A slow scan can finish after Downloads was opened or Start was reopened.
-                if st.downloads_scan == Some(scan) {
-                    st.new_downloads = count;
-                    self.dirty |= topic::SEARCH;
-                }
-            }
-            Msg::DownloadsOpened(at) => {
-                st.downloads_opened = at;
-                st.downloads_scan = None;
-                st.new_downloads = 0;
+            Msg::Recent(v) => {
+                st.recent = v;
                 self.dirty |= topic::SEARCH;
             }
             Msg::Files(q, v) => {
@@ -1527,7 +1518,7 @@ impl App {
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && s.island(Island::Pill).is_some() && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
@@ -1642,13 +1633,8 @@ impl App {
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
         };
-        let from = self.screen(monitor).and_then(|s| {
-            if crate::overlay::panel_owner(&what) == Some(Island::Pill) && s.island(Island::Pill).is_none() {
-                return Some(s.pill_anchor(&self.st));
-            }
-            if from.is_some() {
-                return from;
-            }
+        let from = from.or_else(|| {
+            let s = self.screen(monitor)?;
             if !self.st.cfg.bar.floating_panels || crate::overlay::panel_owner(&what).is_none() {
                 return s.island(island).or_else(|| s.island(Island::Pill));
             }
@@ -1714,17 +1700,14 @@ impl App {
                 (self.st.results, self.st.selected) = (vec![], 0);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
-                self.st.hovered_folder = None;
-                self.st.new_downloads = 0;
-                self.st.downloads_scan = self.st.cfg.search.shortcuts.then(std::time::SystemTime::now);
-                if let Some(scan) = self.st.downloads_scan {
-                    jobs::downloads(&self.link, self.st.downloads_opened, scan);
+                if self.st.cfg.search.recent {
+                    jobs::recent(&self.link);
                 }
             }
             What::Clips => self.open_clips(),
             What::Home => {
-                self.st.now = util::local_now();
                 self.st.day = self.st.today();
+                self.st.now = util::local_now();
             }
             What::Quick(q) => {
                 let _ = self.to.power.send(power::Pick::Refresh);

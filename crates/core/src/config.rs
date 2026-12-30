@@ -240,17 +240,7 @@ pub struct Home {
     pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
-    /// Follow the interface language until the user chooses.
-    pub lunar: Option<bool>,
-    pub tet: bool,
-    pub greeting: bool,
     pub focus_minutes: i64,
-}
-
-impl Home {
-    pub fn lunar(&self) -> bool {
-        self.lunar.unwrap_or_else(|| crate::i18n::language_code() == "vi")
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -265,7 +255,7 @@ pub struct WeatherCfg {
 pub struct SearchCfg {
     pub engine: Engine,
     pub files: bool,
-    pub shortcuts: bool,
+    pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
 }
@@ -377,7 +367,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, lunar: None, tet: true, greeting: true, focus_minutes: 25 }
+        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
     }
 }
 impl Default for WeatherCfg {
@@ -387,7 +377,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, shortcuts: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -499,23 +489,6 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn old_recent_key_leaves_search_settings_alone() {
-        let c = Config::parse("[search]\nrecent = true\nfiles = false\nall_apps = false");
-        assert!(c.search.shortcuts && !c.search.files && !c.search.all_apps);
-        let c = Config::parse("[search]\nrecent = true\nshortcuts = false");
-        assert!(!c.search.shortcuts);
-    }
-
-    #[test]
-    fn home_follows_the_language_until_chosen() {
-        let mut c = Config::parse("[home]\ncalendar = false");
-        assert!(!c.home.calendar && c.home.lunar.is_none() && c.home.tet && c.home.greeting);
-        c.home.lunar = Some(true);
-        c.home.tet = false;
-        c.home.greeting = false;
-        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
-    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

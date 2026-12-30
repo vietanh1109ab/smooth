@@ -701,12 +701,6 @@ impl Overlay {
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
     }
-    pub fn pill_anchor(&self, st: &State) -> Rect {
-        self.island(Island::Pill).unwrap_or_else(|| {
-            let y = if st.cfg.bar.edge == Edge::Bottom { self.ctx.h - layout::MARGIN } else { layout::MARGIN };
-            rect(self.ctx.w / 2.0, y, 0.0, 0.0)
-        })
-    }
 
     /// The pointer is over the apps, at `x` in units of the interface, or no longer there.
     pub fn magnify(&self, x: Option<f32>, motion: Motion) {

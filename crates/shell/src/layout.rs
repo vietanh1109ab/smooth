@@ -20,7 +20,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.w > 0.0 || i.kind == Island::Apps || grown.is_some_and(|(owner, _)| owner == i.kind));
+    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     loop {
@@ -50,10 +50,6 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         room
     });
     if let Some((i, s)) = grown {
-        // An absent pill is an anchor only while a panel is open. Never make a zero-width surface.
-        if let Some(p) = placed.iter_mut().find(|p| p.kind == Island::Pill && p.w == 0.0) {
-            p.x = ctx.w / 2.0;
-        }
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
         let hold = match at.cmp(&mid) {
@@ -121,36 +117,6 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
-    }
-    #[test]
-    fn a_hidden_pill_leaves_no_gap_but_can_still_open() {
-        use smooth_core::date::Date;
-        use std::time::{Duration, Instant};
-        let sh = shared();
-        for width in [800.0, 1366.0, 1920.0] {
-            let (mut ctx, mut st) = screen(width, 900.0);
-            st.cfg.bar.order = vec![Island::Status, Island::Pill, Island::Apps];
-            st.cfg.home.greeting = false;
-            st.cfg.home.lunar = Some(true);
-            st.now = Date::new(2026, 5, 14).at(0);
-            for edge in [Edge::Top, Edge::Bottom] {
-                st.cfg.bar.edge = edge;
-                let rest = islands(&st, &sh, &mut ctx, None);
-                assert_eq!(rest.len(), 2);
-                assert_eq!(rest[0].1.right() + GAP, rest[1].1.x);
-                let open = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 538.0))));
-                let panel = open.iter().find(|p| p.0 == Island::Pill).unwrap().1;
-                assert_eq!((panel.cx(), panel.w, panel.h), (width / 2.0, 456.0, 538.0));
-                assert!(open.windows(2).all(|p| p[0].1.right() + GAP <= p[1].1.x));
-                assert_eq!(islands(&st, &sh, &mut ctx, None), rest);
-                st.volume_until = Some(Instant::now() + Duration::from_secs(60));
-                assert!(islands(&st, &sh, &mut ctx, None).iter().any(|p| p.0 == Island::Pill && p.1.w > 0.0));
-                st.volume_until = None;
-                assert_eq!(islands(&st, &sh, &mut ctx, None), rest);
-            }
-            st.now = Date::new(2026, 12, 28).at(0);
-            assert!(islands(&st, &sh, &mut ctx, None).iter().any(|p| p.0 == Island::Pill && p.1.w > 0.0));
-        }
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
