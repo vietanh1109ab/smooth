@@ -3,6 +3,13 @@
 What is under a version here becomes the text of its release, and what the program shows before it updates. So it is written for
 those who use Smooth: what they will notice, in plain words.
 
+## 0.7.2
+
+### Changed
+
+- When the apps do not all fit on the bar, the open ones come first, so they are no longer hidden behind "…". Win+1–9
+  counts them in the order you see.
+
 ## 0.7.1
 
 ### Fixed
