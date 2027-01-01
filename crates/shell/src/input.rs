@@ -1833,7 +1833,8 @@ impl App {
             Key::App(n, new) => {
                 // Counted along the bar of the main screen, whatever the others show.
                 let at = At { monitor: self.st.main, ..self.keyboard() };
-                if let Some(id) = self.st.apps_on(at.monitor).get(n).map(|t| t.id.clone()) {
+                let room = self.screens.iter().find(|s| s.m.id == at.monitor).map_or(usize::MAX, |s| s.ctx.apps);
+                if let Some(id) = smooth_core::tasks::open_first(self.st.apps_on(at.monitor), room).get(n).map(|t| t.id.clone()) {
                     self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
                 }
             }

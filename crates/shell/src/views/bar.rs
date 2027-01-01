@@ -1075,7 +1075,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let icon = st.cfg.bar.icon_size;
     let title = titles(st, ctx).0;
     f.gap(5.0);
-    let tasks = st.tasks_on(ctx.monitor);
+    let tasks = smooth_core::tasks::open_first(st.tasks_on(ctx.monitor), ctx.apps);
     // Without the button there has to be another way to Start, and something else on the island.
     let start = st.cfg.bar.start_button;
     if start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {

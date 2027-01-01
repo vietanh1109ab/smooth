@@ -32,6 +32,15 @@ pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, Stri
     order.iter().filter(|id| !hidden.contains(id)).map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) }).collect()
 }
 
+/// When there is no room for every button, the apps that are open come first, so that they are not the ones left out.
+/// Within each half the arrangement stays.
+pub fn open_first(mut tasks: Vec<Task>, room: usize) -> Vec<Task> {
+    if tasks.len() > room {
+        tasks.sort_by_key(|t| t.windows.is_empty());
+    }
+    tasks
+}
+
 /// Why a window that could have a place on the taskbar has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Aside {
@@ -589,6 +598,13 @@ mod tests {
         let t = arrange(&mut o, &s(&["a", "c", "b"]), &w[..2], &[]);
         assert_eq!(ids(&t), "xacb");
         assert_eq!(ids(&arrange(&mut o, &s(&["a"]), &w, &s(&["x"]))), "aby");
+    }
+    #[test]
+    fn open_apps_stay_on_a_crowded_bar() {
+        let t = |id: &str, windows: &[isize]| Task { id: id.into(), windows: windows.to_vec(), pinned: false };
+        let all = vec![t("a", &[]), t("b", &[1]), t("c", &[]), t("d", &[2])];
+        assert_eq!(ids(&open_first(all.clone(), 4)), "abcd", "all fit, nothing moves");
+        assert_eq!(ids(&open_first(all, 3)), "bdac");
     }
     #[test]
     fn a_screen_with_only_its_own_windows() {
